@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kolabshop Inquiry Desk</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+    <div>
+        <h1>Kolabshop Inquiry Desk</h1>
+        <p id="metaLine">데이터 로딩 중</p>
+    </div>
+    <div class="status-row" id="healthBadges">
+        <a class="nav-link" href="/buyer.html">구매자 화면</a>
+        <button class="secondary compact" type="button" id="llmLoginButton">Codex 로그인</button>
+        <span class="badge neutral" id="llmStatus">LLM 확인</span>
+        <span class="badge neutral" id="catalogStatus">Catalog loading</span>
+        <span class="badge neutral" id="orderStatus">Orders loading</span>
+        <span class="badge neutral">Spring MVP</span>
+    </div>
+</header>
+<div class="login-panel" id="llmLoginPanel" hidden></div>
+
+<main class="layout">
+    <section class="workspace">
+        <form id="inquiryForm" class="input-pane">
+            <div class="pane-head">
+                <label for="message">문의 원문</label>
+                <select id="limit" aria-label="후보 개수">
+                    <option value="3">후보 3개</option>
+                    <option value="5" selected>후보 5개</option>
+                    <option value="10">후보 10개</option>
+                </select>
+            </div>
+            <textarea id="message" name="message" rows="9">AAQ04091 10개 견적서와 재고 납기 확인 부탁드립니다. 세금계산서도 가능한가요?</textarea>
+            <div class="form-actions">
+                <button class="primary" type="submit">분석</button>
+                <button class="secondary" type="button" id="clearButton">초기화</button>
+            </div>
+            <p class="error-text" id="errorText"></p>
+        </form>
+
+        <section class="sample-pane">
+            <div class="pane-head">
+                <h2>샘플 문의</h2>
+            </div>
+            <div id="sampleQuestions" class="sample-list"></div>
+        </section>
+    </section>
+
+    <section class="results" aria-live="polite">
+        <div class="result-head">
+            <div>
+                <h2>분석 결과</h2>
+                <p id="resultSummary">문의 분석 전</p>
+            </div>
+            <div id="decisionBadges" class="status-row"></div>
+        </div>
+
+        <section class="result-section">
+            <h3>처리 요약</h3>
+            <div id="processingSummary" class="brief"></div>
+        </section>
+
+        <section class="result-section">
+            <h3>운영자 체크리스트</h3>
+            <div id="operatorChecklist"></div>
+        </section>
+
+        <section class="result-section split">
+            <div>
+                <h3>누락 정보</h3>
+                <div id="missingInfo"></div>
+            </div>
+            <div>
+                <h3>고객 확인 질문</h3>
+                <div id="followUpQuestions"></div>
+            </div>
+        </section>
+
+        <section class="result-section">
+            <h3>답변 초안</h3>
+            <div id="customerMessage" class="message-box"></div>
+        </section>
+
+        <section class="result-section">
+            <h3>상품 후보</h3>
+            <div id="productHits" class="hit-list"></div>
+        </section>
+
+        <section class="result-section">
+            <h3>고객 요청 조건</h3>
+            <div id="requestDetails" class="request-grid"></div>
+        </section>
+
+        <section class="result-section">
+            <h3>주의사항</h3>
+            <div id="riskWarnings"></div>
+        </section>
+
+        <details class="debug-details">
+            <summary>상세 분석 보기</summary>
+            <section class="result-section split">
+                <div>
+                    <h3>구조화</h3>
+                    <div id="structuredInfo" class="kv-list"></div>
+                </div>
+                <div>
+                    <h3>유사 문의</h3>
+                    <div id="similarInquiries" class="similar-list"></div>
+                </div>
+            </section>
+        </details>
+    </section>
+</main>
+
+<script src="/llm-login.js"></script>
+<script src="/app.js?v=20260518-1709"></script>
+</body>
+</html>

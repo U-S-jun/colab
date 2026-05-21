@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kolabshop Buyer Search</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar buyer-topbar">
+    <div>
+        <h1>Kolabshop Buyer Search</h1>
+        <p>상품명, 모델명, Cat.No로 코랩샵 카탈로그를 검색합니다.</p>
+    </div>
+    <div class="status-row">
+        <a class="nav-link" href="/index.html">운영자 화면</a>
+        <span class="badge neutral" id="buyerMeta">Catalog loading</span>
+    </div>
+</header>
+
+<main class="buyer-layout">
+    <section class="buyer-search-panel">
+        <form id="buyerSearchForm" class="buyer-search-form">
+            <label for="buyerQuery">상품 검색</label>
+            <div class="search-row">
+                <input id="buyerQuery" type="search" autocomplete="off" placeholder="예: 50ml 코니칼튜브, AAQ04091, 피펫 팁">
+                <button class="primary" type="submit">검색</button>
+            </div>
+            <div class="quick-queries" aria-label="빠른 검색">
+                <button type="button" data-query="50ml 코니칼튜브">50ml 코니칼튜브</button>
+                <button type="button" data-query="AAQ04091">AAQ04091</button>
+                <button type="button" data-query="피펫 팁">피펫 팁</button>
+                <button type="button" data-query="글러브">글러브</button>
+            </div>
+            <p class="error-text" id="buyerError"></p>
+        </form>
+
+        <section class="buyer-card">
+            <div class="pane-head">
+                <h2>검색 결과</h2>
+                <span class="badge neutral" id="resultCount">0개</span>
+            </div>
+            <div id="buyerResults" class="buyer-results"></div>
+        </section>
+    </section>
+</main>
+
+<script src="/buyer.js"></script>
+</body>
+</html>
