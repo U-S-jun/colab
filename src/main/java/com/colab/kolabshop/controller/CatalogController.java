@@ -4,6 +4,7 @@ import com.colab.kolabshop.dto.ProductHit;
 import com.colab.kolabshop.model.KnowledgeBase;
 import com.colab.kolabshop.service.KnowledgeBaseService;
 import com.colab.kolabshop.service.ProductSearchService;
+import com.colab.kolabshop.service.RecommendationIndexingService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,10 +17,16 @@ import java.util.Map;
 public class CatalogController {
     private final KnowledgeBaseService knowledgeBaseService;
     private final ProductSearchService productSearchService;
+    private final RecommendationIndexingService recommendationIndexingService;
 
-    public CatalogController(KnowledgeBaseService knowledgeBaseService, ProductSearchService productSearchService) {
+    public CatalogController(
+            KnowledgeBaseService knowledgeBaseService,
+            ProductSearchService productSearchService,
+            RecommendationIndexingService recommendationIndexingService
+    ) {
         this.knowledgeBaseService = knowledgeBaseService;
         this.productSearchService = productSearchService;
+        this.recommendationIndexingService = recommendationIndexingService;
     }
 
     @GetMapping("/api/meta")
@@ -31,6 +38,15 @@ public class CatalogController {
         response.put("cart_line_count", knowledgeBase.cartLines().size());
         response.put("order_count", knowledgeBase.orderMemos().size());
         response.put("inquiry_example_count", knowledgeBase.inquiryExamples().size());
+        response.put("recommendation_document_count", recommendationIndexingService.documents().size());
+        response.put("recommendation_chunk_count", recommendationIndexingService.chunkCount());
+        response.put("embedding_model", recommendationIndexingService.embeddingModel());
+        response.put("embedding_dimension", recommendationIndexingService.embeddingDimensions());
+        response.put("chunk_max_chars", recommendationIndexingService.chunkMaxChars());
+        response.put("chunk_overlap_chars", recommendationIndexingService.chunkOverlapChars());
+        response.put("vector_store", recommendationIndexingService.vectorStoreType());
+        response.put("vector_record_count", recommendationIndexingService.vectorRecordCount());
+        response.put("vector_index_version", recommendationIndexingService.indexVersion());
         response.put("sample_questions", knowledgeBase.sampleQuestions().stream().limit(10).toList());
         return response;
     }

@@ -41,6 +41,8 @@ class KolabShopProductPageServiceTests {
                     <script>window.secret = 'ignore';</script>
                     <h1>Microbore Tubing</h1>
                     <p>Cat.No AAQ04091, id 0.25mm, od 0.76mm</p>
+                    <a href="https://www.kolabshop.com/shop/item.php?it_id=1476180819">internal</a>
+                    <a href="https://www.supplier.example/product/AAQ04091">supplier</a>
                   </body>
                 </html>
                 """);
@@ -51,5 +53,7 @@ class KolabShopProductPageServiceTests {
                 .contains("Microbore Tubing")
                 .contains("Cat.No AAQ04091")
                 .doesNotContain("window.secret");
+        assertThat(page.externalLinks())
+                .containsExactly("https://www.supplier.example/product/AAQ04091");
     }
 }

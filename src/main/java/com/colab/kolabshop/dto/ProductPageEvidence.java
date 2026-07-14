@@ -1,5 +1,7 @@
 package com.colab.kolabshop.dto;
 
+import java.util.List;
+
 public record ProductPageEvidence(
         String itemId,
         String url,
@@ -8,6 +10,7 @@ public record ProductPageEvidence(
         String title,
         String metaDescription,
         String bodyText,
+        List<String> externalLinks,
         String errorMessage
 ) {
     public ProductPageEvidence {
@@ -17,6 +20,13 @@ public record ProductPageEvidence(
         title = title == null ? "" : title.trim();
         metaDescription = metaDescription == null ? "" : metaDescription.trim();
         bodyText = bodyText == null ? "" : bodyText.trim();
+        externalLinks = externalLinks == null
+                ? List.of()
+                : externalLinks.stream()
+                .map(link -> link == null ? "" : link.trim())
+                .filter(link -> !link.isBlank())
+                .distinct()
+                .toList();
         errorMessage = errorMessage == null ? "" : errorMessage.trim();
     }
 

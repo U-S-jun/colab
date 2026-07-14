@@ -32,7 +32,9 @@ public class HeuristicInquiryExtractor {
             "가능", "가능한가요", "가능할까요", "세금계산서", "주문", "요청", "필요", "대행",
             "구매대행", "관련", "제품", "상품", "가격", "단가", "배송", "출고", "결제",
             "사업자", "상호", "이메일", "메일", "url", "링크", "외부", "사이트", "주실", "수량",
-            "주세요", "알려주세요", "문의드립니다", "받고", "싶습니다", "하고", "합니다"
+            "주세요", "알려주세요", "문의드립니다", "받고", "싶습니다", "하고", "합니다",
+            "추천", "추천해줘", "추천해주세요", "대체", "대체품", "유사", "비슷한",
+            "찾아줘", "찾아주세요", "찾고", "목적", "용도", "적합", "적합한", "알맞은", "실험"
     );
     private static final Set<String> QUANTITY_UNITS = Set.of(
             "개", "ea", "pcs", "pc", "box", "boxes", "박스", "팩", "set", "sets", "세트",
@@ -106,6 +108,10 @@ public class HeuristicInquiryExtractor {
         if (containsAny(normalized, "구매대행", "대행", "해외사이트", "외부사이트", "외부 링크", "대신 구매")
                 || !urls.isEmpty()) {
             intents.add("purchase_agent");
+        }
+        if (containsAny(normalized, "샘플", "sample", "moq", "최소 주문", "최소주문", "최소 구매", "최소구매",
+                "소량", "포장단위", "구매 포장단위")) {
+            intents.add("sample_moq");
         }
         if (containsAny(normalized, "주문", "결제", "배송지", "취소", "반품", "교환")) {
             intents.add("order_support");
@@ -205,6 +211,9 @@ public class HeuristicInquiryExtractor {
         if (intents.contains("purchase_agent")) {
             outputs.add("구매대행 가능 여부");
         }
+        if (intents.contains("sample_moq")) {
+            outputs.add("샘플/MOQ 확인");
+        }
         return List.copyOf(outputs);
     }
 
@@ -227,6 +236,9 @@ public class HeuristicInquiryExtractor {
         }
         if (intents.contains("purchase_agent")) {
             requests.add("외부 구매대행 가능성 검토");
+        }
+        if (intents.contains("sample_moq")) {
+            requests.add("샘플 제공 가능 여부와 MOQ 확인");
         }
         return List.copyOf(requests);
     }

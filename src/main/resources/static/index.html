@@ -3,120 +3,172 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Kolabshop Inquiry Desk</title>
+    <title>KolabShop Operator Workbench</title>
     <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
-<header class="topbar">
-    <div>
-        <h1>Kolabshop Inquiry Desk</h1>
+<body class="operator-desk">
+<header class="topbar operator-topbar">
+    <div class="operator-brand">
+        <h1>KolabShop Operator</h1>
         <p id="metaLine">데이터 로딩 중</p>
     </div>
-    <div class="status-row" id="healthBadges">
+    <div class="operator-search">
+        <input type="search" placeholder="문의번호, 상품명, Cat.No, 모델명 검색" aria-label="운영자 검색">
+    </div>
+    <div class="status-row operator-status" id="healthBadges">
         <a class="nav-link" href="/buyer.html">구매자 화면</a>
+        <a class="nav-link" href="/recommendation.html">추천 챗봇</a>
         <button class="secondary compact" type="button" id="llmLoginButton">Codex 로그인</button>
         <span class="badge neutral" id="llmStatus">LLM 확인</span>
-        <span class="badge neutral" id="catalogStatus">Catalog loading</span>
-        <span class="badge neutral" id="orderStatus">Orders loading</span>
+        <span class="badge neutral" id="catalogStatus">카탈로그 로딩</span>
+        <span class="badge neutral" id="orderStatus">주문 메모 로딩</span>
         <span class="badge neutral">Spring MVP</span>
     </div>
 </header>
 <div class="login-panel" id="llmLoginPanel" hidden></div>
 
-<main class="layout">
-    <section class="workspace">
-        <form id="inquiryForm" class="input-pane">
+<main class="operator-shell">
+    <aside class="queue-sidebar" aria-label="문의 처리 큐">
+        <section class="queue-card composer-card">
             <div class="pane-head">
+                <div>
+                    <h2>새 문의 분석</h2>
+                    <p class="muted-line">문의 원문을 분석하고 큐에 저장합니다.</p>
+                </div>
+            </div>
+            <form id="inquiryForm">
                 <label for="message">문의 원문</label>
-                <select id="limit" aria-label="후보 개수">
-                    <option value="3">후보 3개</option>
-                    <option value="5" selected>후보 5개</option>
-                    <option value="10">후보 10개</option>
-                </select>
-            </div>
-            <textarea id="message" name="message" rows="9">AAQ04091 10개 견적서와 재고 납기 확인 부탁드립니다. 세금계산서도 가능한가요?</textarea>
-            <div class="form-actions">
-                <button class="primary" type="submit">분석</button>
-                <button class="secondary" type="button" id="clearButton">초기화</button>
-            </div>
-            <p class="error-text" id="errorText"></p>
-        </form>
+                <textarea id="message" name="message" rows="8">AAQ04091 10개 견적서와 재고 납기 확인 부탁드립니다. 세금계산서도 가능한가요?</textarea>
+                <div class="form-actions stacked-actions">
+                    <select id="limit" aria-label="후보 개수">
+                        <option value="3">후보 3개</option>
+                        <option value="5" selected>후보 5개</option>
+                        <option value="10">후보 10개</option>
+                    </select>
+                    <button class="primary" type="submit">분석</button>
+                    <button class="secondary" type="button" id="saveCaseButton">분석 후 저장</button>
+                    <button class="secondary" type="button" id="clearButton">초기화</button>
+                </div>
+                <p class="error-text" id="errorText"></p>
+            </form>
+        </section>
 
-        <section class="sample-pane">
+        <section class="queue-card">
             <div class="pane-head">
                 <h2>샘플 문의</h2>
             </div>
             <div id="sampleQuestions" class="sample-list"></div>
         </section>
-    </section>
 
-    <section class="results" aria-live="polite">
-        <div class="result-head">
+        <section class="queue-card queue-list-card">
+            <div class="pane-head">
+                <div>
+                    <h2>문의 처리 큐</h2>
+                    <p class="muted-line">신규, 확인 중, 견적 작성 상태를 관리합니다.</p>
+                </div>
+                <button class="secondary compact" type="button" id="refreshCasesButton">새로고침</button>
+            </div>
+            <div class="queue-filters" aria-label="문의 상태 필터">
+                <button type="button" class="active">신규</button>
+                <button type="button">확인 중</button>
+                <button type="button">고객 확인</button>
+                <button type="button">완료</button>
+            </div>
+            <div id="caseQueue" class="case-list"></div>
+        </section>
+    </aside>
+
+    <section class="workbench-main" aria-live="polite">
+        <div class="result-head workbench-head">
             <div>
-                <h2>분석 결과</h2>
+                <h2>문의 처리 워크벤치</h2>
                 <p id="resultSummary">문의 분석 전</p>
             </div>
             <div id="decisionBadges" class="status-row"></div>
         </div>
 
-        <section class="result-section">
-            <h3>처리 요약</h3>
+        <section class="result-section priority-section">
+            <h3>문의 요약 설명</h3>
             <div id="processingSummary" class="brief"></div>
         </section>
 
-        <section class="result-section">
-            <h3>운영자 체크리스트</h3>
+        <section class="result-section priority-section">
+            <div class="section-title-row">
+                <h3>체크리스트 확인</h3>
+                <span class="section-note">재고, 납기, 견적 금액은 근거 확인 전 고객에게 확정 안내하지 않습니다.</span>
+            </div>
             <div id="operatorChecklist"></div>
         </section>
 
-        <section class="result-section split">
-            <div>
+        <section class="result-section priority-section">
+            <div class="section-title-row">
+                <h3>답변 초안</h3>
+                <button class="secondary compact" type="button" id="draftCopyButton">복사</button>
+            </div>
+            <div id="customerMessage" class="message-box draft-box"></div>
+        </section>
+
+        <section class="result-section priority-section">
+            <h3>문의 처리 상태</h3>
+            <div class="case-controls">
+                <select id="caseStatusSelect" aria-label="문의 처리 상태">
+                    <option value="new">신규</option>
+                    <option value="checking">확인 중</option>
+                    <option value="waiting_customer">고객 확인 요청</option>
+                    <option value="quoting">견적 작성</option>
+                    <option value="done">완료</option>
+                </select>
+                <button class="secondary" type="button" id="updateCaseButton">상태/메모 저장</button>
+            </div>
+            <textarea id="operatorNote" class="note-input" rows="3" placeholder="운영자 메모"></textarea>
+            <p id="caseStateText" class="muted-line">저장된 문의를 선택하거나 분석 후 저장하세요.</p>
+        </section>
+    </section>
+
+    <aside class="detail-sidebar" aria-label="상세 정보">
+        <div class="detail-tabs" role="tablist" aria-label="상세 정보 탭">
+            <button class="active" type="button" data-detail-tab="parse">구조화 파싱</button>
+            <button type="button" data-detail-tab="supplier">공급사/Hermes 근거</button>
+            <button type="button" data-detail-tab="products">상품 후보</button>
+            <button type="button" data-detail-tab="history">유사 문의</button>
+        </div>
+        <div class="detail-content">
+            <section class="detail-panel active" data-detail-panel="parse">
+                <h3>고객 요청 조건</h3>
+                <div id="requestDetails" class="request-grid"></div>
+                <h3>구조화 결과</h3>
+                <div id="structuredInfo" class="kv-list"></div>
+                <h3>품목별 분석</h3>
+                <div id="lineItems" class="line-item-list"></div>
+            </section>
+
+            <section class="detail-panel" data-detail-panel="supplier">
+                <h3>자동 처리 태스크</h3>
+                <div id="operatorTasks" class="task-list"></div>
+                <h3>주의사항</h3>
+                <div id="riskWarnings"></div>
+            </section>
+
+            <section class="detail-panel" data-detail-panel="products">
+                <h3>상품 후보</h3>
+                <div id="productHits" class="hit-list"></div>
+                <h3>견적/구매 품목표</h3>
+                <div id="quoteLineItems" class="quote-line-list"></div>
+            </section>
+
+            <section class="detail-panel" data-detail-panel="history">
                 <h3>누락 정보</h3>
                 <div id="missingInfo"></div>
-            </div>
-            <div>
                 <h3>고객 확인 질문</h3>
                 <div id="followUpQuestions"></div>
-            </div>
-        </section>
-
-        <section class="result-section">
-            <h3>답변 초안</h3>
-            <div id="customerMessage" class="message-box"></div>
-        </section>
-
-        <section class="result-section">
-            <h3>상품 후보</h3>
-            <div id="productHits" class="hit-list"></div>
-        </section>
-
-        <section class="result-section">
-            <h3>고객 요청 조건</h3>
-            <div id="requestDetails" class="request-grid"></div>
-        </section>
-
-        <section class="result-section">
-            <h3>주의사항</h3>
-            <div id="riskWarnings"></div>
-        </section>
-
-        <details class="debug-details">
-            <summary>상세 분석 보기</summary>
-            <section class="result-section split">
-                <div>
-                    <h3>구조화</h3>
-                    <div id="structuredInfo" class="kv-list"></div>
-                </div>
-                <div>
-                    <h3>유사 문의</h3>
-                    <div id="similarInquiries" class="similar-list"></div>
-                </div>
+                <h3>유사 문의</h3>
+                <div id="similarInquiries" class="similar-list"></div>
             </section>
-        </details>
-    </section>
+        </div>
+    </aside>
 </main>
 
 <script src="/llm-login.js"></script>
-<script src="/app.js?v=20260518-1709"></script>
+<script src="/app.js?v=20260615-operator-workbench"></script>
 </body>
 </html>

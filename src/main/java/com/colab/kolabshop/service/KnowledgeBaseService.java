@@ -1,6 +1,7 @@
 package com.colab.kolabshop.service;
 
 import com.colab.kolabshop.model.CartLine;
+import com.colab.kolabshop.model.CrawledCatalogProduct;
 import com.colab.kolabshop.model.InquiryExample;
 import com.colab.kolabshop.model.KnowledgeBase;
 import com.colab.kolabshop.model.OrderMemo;
@@ -26,8 +27,10 @@ public class KnowledgeBaseService {
     private static final Path SQL_PATH = Path.of("코랩샵 데이터", "kolabshop_sample_dump.sql");
 
     private final KnowledgeBase knowledgeBase;
+    private final CrawledCatalogSnapshotService crawledCatalogSnapshotService;
 
-    public KnowledgeBaseService(SqlInsertParser parser) {
+    public KnowledgeBaseService(SqlInsertParser parser, CrawledCatalogSnapshotService crawledCatalogSnapshotService) {
+        this.crawledCatalogSnapshotService = crawledCatalogSnapshotService;
         try {
             this.knowledgeBase = load(parser);
         } catch (IOException exception) {
@@ -63,6 +66,7 @@ public class KnowledgeBaseService {
         }
 
         enrichFromCartLines(mutableProducts, cartLines);
+        mergeCrawledProducts(crawledCatalogSnapshotService.loadProducts(), categories, mutableProducts);
         Map<String, Product> products = finalizeProducts(mutableProducts);
         List<String> sampleQuestions = buildSampleQuestions(products, cartLines);
         List<InquiryExample> examples = buildInquiryExamples(sampleQuestions, orderMemos);
@@ -218,6 +222,143 @@ public class KnowledgeBaseService {
         }
     }
 
+    private void mergeCrawledProducts(
+            List<CrawledCatalogProduct> crawledProducts,
+            Map<String, String> categories,
+            Map<String, MutableProduct> products
+    ) {
+        for (CrawledCatalogProduct crawled : crawledProducts) {
+            if (crawled == null || !crawled.usableForCatalogMerge()) {
+                continue;
+            }
+            String categoryId = nonBlank(crawled.categoryId(), "crawl:" + stableToken(crawled.categoryName()));
+            String categoryName = nonBlank(crawled.categoryName(), "코랩샵 크롤링 보강");
+            categories.putIfAbsent(categoryId, categoryName);
+
+            MutableProduct existing = products.get(crawled.itemId());
+            MutableProduct merged = existing == null
+                    ? new MutableProduct(
+                    crawled.itemId(),
+                    categoryId,
+                    categoryName,
+                    crawled.productName(),
+                    crawled.maker(),
+                    crawled.brand(),
+                    crawled.model(),
+                    crawled.summary(),
+                    crawledDescription(crawled),
+                    0,
+                    0,
+                    false,
+                    true,
+                    "crawled-options",
+                    "kolabshop_partial_crawl",
+                    crawled.sourceUrl(),
+                    crawled.contentHash()
+            )
+                    : mergedProduct(existing, crawled, categoryId, categoryName);
+
+            copyOptions(existing, merged);
+            mergeCrawledOptions(crawled, merged);
+            products.put(crawled.itemId(), merged);
+        }
+    }
+
+    private MutableProduct mergedProduct(
+            MutableProduct existing,
+            CrawledCatalogProduct crawled,
+            String categoryId,
+            String categoryName
+    ) {
+        return new MutableProduct(
+                existing.itemId,
+                nonBlank(existing.categoryId, categoryId),
+                nonBlank(existing.categoryName, categoryName),
+                nonBlank(existing.name, crawled.productName()),
+                nonBlank(existing.maker, crawled.maker()),
+                nonBlank(existing.brand, crawled.brand()),
+                nonBlank(existing.model, crawled.model()),
+                nonBlank(existing.basic, crawled.summary()),
+                mergeDescription(existing.explanation, crawledDescription(crawled)),
+                existing.price,
+                existing.stockQty,
+                existing.soldOut,
+                existing.active,
+                existing.optionSubject,
+                mergeSourceTypes(existing.sourceType, "kolabshop_partial_crawl"),
+                nonBlank(existing.sourceUrl, crawled.sourceUrl()),
+                nonBlank(existing.sourceContentHash, crawled.contentHash())
+        );
+    }
+
+    private void copyOptions(MutableProduct existing, MutableProduct merged) {
+        if (existing != null) {
+            merged.options.addAll(existing.options);
+            merged.popularity = existing.popularity;
+        }
+    }
+
+    private void mergeCrawledOptions(CrawledCatalogProduct crawled, MutableProduct product) {
+        Set<String> optionKeys = new LinkedHashSet<>();
+        for (ProductOption option : product.options) {
+            optionKeys.add(optionKey(option.catno(), option.model(), option.description()));
+        }
+        for (CrawledCatalogProduct.CrawledCatalogOption option : crawled.options()) {
+            if (option == null || !option.usableForRecommendation()) {
+                continue;
+            }
+            String optionKey = optionKey(option.catNo(), option.model(), option.description());
+            if (optionKey.equals("||") || !optionKeys.add(optionKey)) {
+                continue;
+            }
+            product.options.add(toOption(
+                    100_000 + Math.max(1, option.optionNo()),
+                    nonBlank(option.optionId(), option.catNo()),
+                    crawled.itemId(),
+                    option.catNo(),
+                    option.model(),
+                    option.description(),
+                    option.unit(),
+                    0,
+                    0,
+                    true
+            ));
+        }
+    }
+
+    private String crawledDescription(CrawledCatalogProduct crawled) {
+        return join(
+                "코랩샵 크롤링 보강 출처: " + crawled.sourceUrl(),
+                crawled.summary(),
+                crawled.description()
+        );
+    }
+
+    private String mergeDescription(String existing, String crawled) {
+        String current = stringValue(existing).trim();
+        String addition = stringValue(crawled).trim();
+        if (addition.isBlank() || current.contains(addition)) {
+            return current;
+        }
+        if (current.isBlank()) {
+            return addition;
+        }
+        return current + "\n\n" + addition;
+    }
+
+    private String mergeSourceTypes(String existing, String addition) {
+        LinkedHashSet<String> sourceTypes = new LinkedHashSet<>();
+        for (String value : stringValue(existing).split("\\+")) {
+            if (!value.isBlank()) {
+                sourceTypes.add(value.trim());
+            }
+        }
+        if (!stringValue(addition).isBlank()) {
+            sourceTypes.add(addition.trim());
+        }
+        return sourceTypes.isEmpty() ? "kolab_sample_sql" : String.join("+", sourceTypes);
+    }
+
     private Map<String, Product> finalizeProducts(Map<String, MutableProduct> mutableProducts) {
         Map<String, Product> products = new LinkedHashMap<>();
         for (MutableProduct source : mutableProducts.values()) {
@@ -275,7 +416,10 @@ public class KnowledgeBaseService {
                     identifierText,
                     Set.copyOf(nameTokens),
                     Set.copyOf(bodyTokens),
-                    Set.copyOf(allTokens)
+                    Set.copyOf(allTokens),
+                    source.sourceType,
+                    source.sourceUrl,
+                    source.sourceContentHash
             );
             products.put(product.itemId(), product);
         }
@@ -538,6 +682,11 @@ public class KnowledgeBaseService {
         return stringValue(catno).trim() + "|" + stringValue(model).trim() + "|" + stringValue(description).trim();
     }
 
+    private String stableToken(String text) {
+        String normalized = TextNormalizer.normalize(text).replaceAll("[^a-z0-9가-힣]+", "-");
+        return normalized.isBlank() ? "uncategorized" : normalized;
+    }
+
     private String join(Object... values) {
         List<String> parts = new ArrayList<>();
         for (Object value : values) {
@@ -574,6 +723,9 @@ public class KnowledgeBaseService {
         private final boolean soldOut;
         private final boolean active;
         private final String optionSubject;
+        private final String sourceType;
+        private final String sourceUrl;
+        private final String sourceContentHash;
         private final List<ProductOption> options = new ArrayList<>();
         private int popularity;
 
@@ -593,6 +745,46 @@ public class KnowledgeBaseService {
                 boolean active,
                 String optionSubject
         ) {
+            this(
+                    itemId,
+                    categoryId,
+                    categoryName,
+                    name,
+                    maker,
+                    brand,
+                    model,
+                    basic,
+                    explanation,
+                    price,
+                    stockQty,
+                    soldOut,
+                    active,
+                    optionSubject,
+                    "kolab_sample_sql",
+                    "",
+                    ""
+            );
+        }
+
+        private MutableProduct(
+                String itemId,
+                String categoryId,
+                String categoryName,
+                String name,
+                String maker,
+                String brand,
+                String model,
+                String basic,
+                String explanation,
+                int price,
+                int stockQty,
+                boolean soldOut,
+                boolean active,
+                String optionSubject,
+                String sourceType,
+                String sourceUrl,
+                String sourceContentHash
+        ) {
             this.itemId = itemId;
             this.categoryId = categoryId;
             this.categoryName = categoryName;
@@ -607,6 +799,9 @@ public class KnowledgeBaseService {
             this.soldOut = soldOut;
             this.active = active;
             this.optionSubject = optionSubject;
+            this.sourceType = sourceType;
+            this.sourceUrl = sourceUrl;
+            this.sourceContentHash = sourceContentHash;
         }
     }
 }

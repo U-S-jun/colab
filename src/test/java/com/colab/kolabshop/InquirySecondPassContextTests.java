@@ -67,6 +67,7 @@ class InquirySecondPassContextTests {
                         "Microbore Tubing",
                         "AAQ04091 detail",
                         "Tygon Tubing Microbore id 0.25mm",
+                        List.of("https://www.example-supplier.com/product/AAQ04091"),
                         ""
                 ),
                 new ProductPageEvidence(
@@ -77,6 +78,7 @@ class InquirySecondPassContextTests {
                         "Second Candidate",
                         "",
                         "Second candidate page text",
+                        List.of(),
                         ""
                 )
         );

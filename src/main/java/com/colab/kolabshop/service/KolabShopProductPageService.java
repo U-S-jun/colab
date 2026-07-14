@@ -29,6 +29,7 @@ public class KolabShopProductPageService {
     private static final Pattern META_PATTERN = Pattern.compile("(?is)<meta\\b[^>]*>");
     private static final Pattern NAME_ATTR_PATTERN = Pattern.compile("(?is)\\bname\\s*=\\s*(['\"])(.*?)\\1");
     private static final Pattern CONTENT_ATTR_PATTERN = Pattern.compile("(?is)\\bcontent\\s*=\\s*(['\"])(.*?)\\1");
+    private static final Pattern HREF_ATTR_PATTERN = Pattern.compile("(?is)\\bhref\\s*=\\s*(['\"])(.*?)\\1");
     private static final Pattern NUMERIC_ENTITY_PATTERN = Pattern.compile("&#(x?[0-9A-Fa-f]+);");
 
     private final HttpClient httpClient;
@@ -79,6 +80,13 @@ public class KolabShopProductPageService {
         return baseUrl + "/shop/item.php?it_id=" + encoded;
     }
 
+    public ProductPageEvidence fetchProductPage(String itemId) {
+        if (!enabled || itemId == null || itemId.isBlank()) {
+            return failed(itemId, productUrl(itemId), 0, "코랩샵 제품 페이지 수집이 비활성화되어 있습니다.");
+        }
+        return fetchPage(itemId);
+    }
+
     private ProductPageEvidence fetchPage(String itemId) {
         return cache.computeIfAbsent(itemId, this::fetchPageUncached);
     }
@@ -105,6 +113,7 @@ public class KolabShopProductPageService {
                     parsed.title(),
                     parsed.metaDescription(),
                     truncate(parsed.bodyText(), maxBodyChars),
+                    parsed.externalLinks(),
                     ""
             );
         } catch (IOException | InterruptedException exception) {
@@ -120,7 +129,7 @@ public class KolabShopProductPageService {
     }
 
     private ProductPageEvidence failed(String itemId, String url, int status, String reason) {
-        return new ProductPageEvidence(itemId, url, "failed", status, "", "", "", reason);
+        return new ProductPageEvidence(itemId, url, "failed", status, "", "", "", List.of(), reason);
     }
 
     ParsedPage parseHtml(String html) {
@@ -128,7 +137,8 @@ public class KolabShopProductPageService {
         return new ParsedPage(
                 truncate(extractTitle(safeHtml), 180),
                 truncate(extractMetaDescription(safeHtml), 260),
-                htmlToVisibleText(safeHtml)
+                htmlToVisibleText(safeHtml),
+                extractExternalLinks(safeHtml)
         );
     }
 
@@ -153,6 +163,32 @@ public class KolabShopProductPageService {
     private String attrValue(Pattern pattern, String tag) {
         Matcher matcher = pattern.matcher(tag);
         return matcher.find() ? matcher.group(2).trim() : "";
+    }
+
+    private List<String> extractExternalLinks(String html) {
+        Matcher matcher = HREF_ATTR_PATTERN.matcher(html == null ? "" : html);
+        Set<String> links = new LinkedHashSet<>();
+        while (matcher.find()) {
+            String href = decodeHtmlEntities(matcher.group(2)).trim();
+            if (!href.startsWith("http://") && !href.startsWith("https://")) {
+                continue;
+            }
+            try {
+                URI uri = URI.create(href);
+                URI base = URI.create(baseUrl);
+                String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+                String baseHost = base.getHost() == null ? "" : base.getHost().toLowerCase();
+                if (host.isBlank() || host.equals(baseHost)) {
+                    continue;
+                }
+                links.add(href);
+            } catch (RuntimeException ignored) {
+            }
+            if (links.size() >= 8) {
+                break;
+            }
+        }
+        return List.copyOf(links);
     }
 
     private String htmlToVisibleText(String html) {
@@ -229,6 +265,6 @@ public class KolabShopProductPageService {
         return normalized;
     }
 
-    record ParsedPage(String title, String metaDescription, String bodyText) {
+    record ParsedPage(String title, String metaDescription, String bodyText, List<String> externalLinks) {
     }
 }

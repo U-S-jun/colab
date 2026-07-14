@@ -32,6 +32,13 @@ public final class TextNormalizer {
             Set.of("페트리", "패트리", "petri", "dish", "dishes"),
             Set.of("시린지", "syringe", "syringes"),
             Set.of("필터", "filter", "filters"),
+            Set.of("칭량", "평량", "천평", "저울", "weighing", "balance"),
+            Set.of("종이", "유산지", "paper", "papers"),
+            Set.of("니트릴", "nitrile"),
+            Set.of("클린룸", "크린룸", "cleanroom"),
+            Set.of("내화학", "chemical-resistant", "chemical", "resistant"),
+            Set.of("중형", "medium"),
+            Set.of("용매", "solvent", "solvents", "시약", "reagent", "reagents"),
             Set.of("견적", "견적서", "quote", "quotation"),
             Set.of("납기", "리드타임", "leadtime", "lead", "delivery"),
             Set.of("세금계산서", "tax", "invoice")
@@ -106,10 +113,23 @@ public final class TextNormalizer {
             return "";
         }
         String simplified = token.trim().toLowerCase(Locale.ROOT);
+        simplified = stripKoreanParticle(simplified);
         if (simplified.endsWith("s") && simplified.length() >= 5 && simplified.substring(0, simplified.length() - 1).matches("[a-z0-9]+")) {
             return simplified.substring(0, simplified.length() - 1);
         }
         return simplified;
+    }
+
+    private static String stripKoreanParticle(String token) {
+        if (!token.matches("[가-힣]{3,}")) {
+            return token;
+        }
+        for (String suffix : List.of("에서", "으로", "에게", "까지", "부터", "을", "를", "은", "는", "이", "가", "에", "로")) {
+            if (token.endsWith(suffix) && token.length() > suffix.length() + 1) {
+                return token.substring(0, token.length() - suffix.length());
+            }
+        }
+        return token;
     }
 
     public static boolean isCodeLike(String token) {

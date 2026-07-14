@@ -2,12 +2,16 @@ package com.colab.kolabshop.service;
 
 import com.colab.kolabshop.dto.AnalyzeInquiryRequest;
 import com.colab.kolabshop.dto.InquiryAnalysisResponse;
+import com.colab.kolabshop.dto.InquiryLineItemAnalysis;
 import com.colab.kolabshop.dto.LlmAnalysisSuggestion;
 import com.colab.kolabshop.dto.MatchDecision;
 import com.colab.kolabshop.dto.OptionHit;
 import com.colab.kolabshop.dto.OperatorBrief;
+import com.colab.kolabshop.dto.OperatorTask;
 import com.colab.kolabshop.dto.ProductHit;
 import com.colab.kolabshop.dto.ProductPageEvidence;
+import com.colab.kolabshop.dto.QuantityMention;
+import com.colab.kolabshop.dto.QuoteLineItem;
 import com.colab.kolabshop.dto.SimilarInquiry;
 import com.colab.kolabshop.dto.StructuredInquiry;
 import com.colab.kolabshop.dto.StructuringResult;
@@ -22,11 +26,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class InquiryAnalysisService {
+    private static final Pattern NUMBERED_ITEM_PATTERN = Pattern.compile(
+            "(?m)^\\s*(?:\\d+[.)]|[-*])\\s+(.+\\S)\\s*$"
+    );
     private static final Set<String> OPERATOR_INTENTS = Set.of(
-            "quote", "stock_check", "delivery_check", "tax_invoice", "purchase_agent", "order_support"
+            "quote", "stock_check", "delivery_check", "tax_invoice", "purchase_agent", "sample_moq", "order_support"
     );
     private static final Set<String> MATCH_STATUSES = Set.of(
             "exact_match", "candidate", "ambiguous", "low_confidence", "no_match"
@@ -68,9 +77,15 @@ public class InquiryAnalysisService {
         List<String> followUpQuestions = followUpQuestions(missingInfo, matchDecision);
         List<String> blockedAutoAnswers = blockedAutoAnswers(structured, matchDecision);
         List<SimilarInquiry> similarInquiries = similarInquiries(request.message());
+        List<InquiryLineItemAnalysis> lineItems = lineItemAnalyses(request.message(), request.effectiveLimit());
+        missingInfo = mergeLineItemMissingInfo(missingInfo, lineItems);
+        followUpQuestions = followUpQuestions(missingInfo, matchDecision);
         OperatorBrief brief = operatorBrief(structured, matchDecision, missingInfo, hits, structuringResult);
         String customerMessage = customerMessage(structured, matchDecision, missingInfo);
         List<String> assistWarnings = new ArrayList<>(structuringResult.warnings());
+        if (!lineItems.isEmpty()) {
+            assistWarnings.add("문의에서 여러 품목이 감지되어 품목별 후보와 확인 항목을 별도로 제시했습니다.");
+        }
         String assistMode = structuringResult.assistMode();
 
         if ("llm_assisted".equals(structuringResult.assistMode())) {
@@ -92,7 +107,8 @@ public class InquiryAnalysisService {
                     blockedAutoAnswers,
                     brief,
                     customerMessage,
-                    similarInquiries
+                    similarInquiries,
+                    lineItems
             );
             var secondPass = llmAssistService.tryAnalyzeResult(context);
             if (secondPass.isPresent()) {
@@ -118,6 +134,8 @@ public class InquiryAnalysisService {
         }
 
         boolean requiresOperatorReview = requiresOperatorReview(structured, matchDecision, missingInfo);
+        List<OperatorTask> operatorTasks = operatorTasks(structured, matchDecision, missingInfo, hits, lineItems);
+        List<QuoteLineItem> quoteLineItems = quoteLineItems(request.message(), structured, matchDecision, missingInfo, followUpQuestions, lineItems);
 
         return new InquiryAnalysisResponse(
                 request.message(),
@@ -132,7 +150,10 @@ public class InquiryAnalysisService {
                 blockedAutoAnswers,
                 brief,
                 customerMessage,
-                similarInquiries
+                similarInquiries,
+                lineItems,
+                operatorTasks,
+                quoteLineItems
         );
     }
 
@@ -147,7 +168,8 @@ public class InquiryAnalysisService {
             List<String> blockedAutoAnswers,
             OperatorBrief brief,
             String customerMessage,
-            List<SimilarInquiry> similarInquiries
+            List<SimilarInquiry> similarInquiries,
+            List<InquiryLineItemAnalysis> lineItems
     ) {
         Map<String, Object> ruleResult = new LinkedHashMap<>();
         ruleResult.put("match_decision", matchDecision);
@@ -164,6 +186,7 @@ public class InquiryAnalysisService {
         context.put("candidate_product_pages", pageEvidence.stream().map(this::productPageContext).toList());
         context.put("rule_result", ruleResult);
         context.put("similar_inquiries", similarInquiries);
+        context.put("line_item_analyses", lineItems.stream().map(this::lineItemContext).toList());
         return context;
     }
 
@@ -196,6 +219,19 @@ public class InquiryAnalysisService {
         if (!evidence.errorMessage().isBlank()) {
             context.put("error_message", evidence.errorMessage());
         }
+        return context;
+    }
+
+    private Map<String, Object> lineItemContext(InquiryLineItemAnalysis item) {
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("label", item.label());
+        context.put("text", item.text());
+        context.put("structured_inquiry", item.structuredInquiry());
+        context.put("candidate_products", item.productHits().stream().limit(3).map(this::productContext).toList());
+        context.put("match_decision", item.matchDecision());
+        context.put("missing_info", item.missingInfo());
+        context.put("follow_up_questions", item.followUpQuestions());
+        context.put("requires_operator_review", item.requiresOperatorReview());
         return context;
     }
 
@@ -286,6 +322,209 @@ public class InquiryAnalysisService {
         return new MatchDecision(status, confidence, selectedItemId, selectedName, reasons);
     }
 
+    private List<String> mergeLineItemMissingInfo(List<String> missingInfo, List<InquiryLineItemAnalysis> lineItems) {
+        LinkedHashSet<String> merged = new LinkedHashSet<>(missingInfo);
+        if (lineItems.isEmpty()) {
+            return List.copyOf(merged);
+        }
+        boolean quantityMissing = lineItems.stream().anyMatch(item ->
+                item.structuredInquiry().intents().contains("quote")
+                        && item.structuredInquiry().quantities().isEmpty()
+        );
+        if (quantityMissing) {
+            merged.add("품목별 구매 수량과 포장 단위");
+        }
+        boolean ambiguousItem = lineItems.stream().anyMatch(item ->
+                Set.of("ambiguous", "low_confidence", "no_match").contains(item.matchDecision().status())
+        );
+        if (ambiguousItem) {
+            merged.add("품목별 정확한 상품 선택");
+        }
+        return List.copyOf(merged);
+    }
+
+    private List<OperatorTask> operatorTasks(
+            StructuredInquiry structured,
+            MatchDecision decision,
+            List<String> missingInfo,
+            List<ProductHit> hits,
+            List<InquiryLineItemAnalysis> lineItems
+    ) {
+        List<OperatorTask> tasks = new ArrayList<>();
+        if (!Set.of("exact_match", "candidate").contains(decision.status())) {
+            tasks.add(task("product_match", "상품 후보 확인", "상위 후보가 고객 요청과 일치하는지 상품명, 모델명, Cat.No, 옵션을 대조합니다.", "operator_check"));
+        }
+        if (!missingInfo.isEmpty()) {
+            tasks.add(task("missing_info", "고객 보완 정보 요청", String.join(", ", missingInfo), "needs_customer"));
+        }
+        if (!lineItems.isEmpty()) {
+            tasks.add(task("line_items", "품목표 검토", lineItems.size() + "개 품목의 후보, 수량, 누락 정보를 확인합니다.", "operator_check"));
+        }
+        if (structured.intents().contains("stock_check")) {
+            tasks.add(task("stock_check", "재고 확인", "관리자/공급사 기준 실시간 재고를 확인하고 재고 확정 표현은 확인 후 사용합니다.", "operator_check"));
+        }
+        if (structured.intents().contains("delivery_check")) {
+            tasks.add(task("delivery_check", "납기 확인", "공급사 리드타임과 출고 가능일을 확인합니다.", "operator_check"));
+        }
+        if (structured.intents().contains("quote")) {
+            tasks.add(task("quote", "견적 산정", "선택 옵션, 수량, VAT, 배송 조건 기준으로 견적서를 작성합니다.", "operator_check"));
+        }
+        if (structured.intents().contains("tax_invoice")) {
+            tasks.add(task("tax_invoice", "세금계산서 조건 확인", "사업자 정보와 결제 조건을 확인합니다.", "operator_check"));
+        }
+        if (structured.intents().contains("purchase_agent")) {
+            String detail = structured.urls().isEmpty()
+                    ? "외부 구매대행 대상 URL 또는 제조사/모델 정보를 확인합니다."
+                    : "외부 URL, 수량, 배송 조건을 기준으로 구매대행 가능 여부를 검토합니다.";
+            tasks.add(task("purchase_agent", "구매대행 검토", detail, "operator_check"));
+        }
+        if (structured.intents().contains("sample_moq")) {
+            tasks.add(task("sample_moq", "샘플/MOQ 확인", "샘플 제공 가능 여부, MOQ, 최소 구매 포장단위, 비용을 확인합니다.", "operator_check"));
+        }
+        if (tasks.isEmpty()) {
+            tasks.add(task("general_review", "문의 내용 검토", "문의 의도와 상위 상품 후보를 확인합니다.", "operator_check"));
+        }
+        return List.copyOf(tasks);
+    }
+
+    private OperatorTask task(String category, String title, String detail, String status) {
+        return new OperatorTask(category, title, detail, status, true);
+    }
+
+    private List<QuoteLineItem> quoteLineItems(
+            String message,
+            StructuredInquiry structured,
+            MatchDecision decision,
+            List<String> missingInfo,
+            List<String> followUpQuestions,
+            List<InquiryLineItemAnalysis> lineItems
+    ) {
+        if (!lineItems.isEmpty()) {
+            return lineItems.stream().map(item -> quoteLineItem(
+                    item.label(),
+                    item.text(),
+                    item.structuredInquiry(),
+                    item.matchDecision(),
+                    item.missingInfo(),
+                    item.followUpQuestions(),
+                    item.operatorBrief().nextActions()
+            )).toList();
+        }
+        return List.of(quoteLineItem(
+                "요청 1",
+                message,
+                structured,
+                decision,
+                missingInfo,
+                followUpQuestions,
+                operatorTasks(structured, decision, missingInfo, List.of(), List.of()).stream()
+                        .map(OperatorTask::title)
+                        .toList()
+        ));
+    }
+
+    private QuoteLineItem quoteLineItem(
+            String label,
+            String sourceText,
+            StructuredInquiry structured,
+            MatchDecision decision,
+            List<String> missingInfo,
+            List<String> followUpQuestions,
+            List<String> taskTitles
+    ) {
+        return new QuoteLineItem(
+                label,
+                sourceText,
+                structured.productCodes(),
+                structured.quantities().stream().map(QuantityMention::text).toList(),
+                structured.requestedOutputs(),
+                decision.selectedItemId(),
+                decision.selectedName(),
+                decision.status(),
+                missingInfo,
+                followUpQuestions,
+                taskTitles.stream()
+                        .map(title -> task("line_item", title, sourceText, "operator_check"))
+                        .toList()
+        );
+    }
+
+    private List<InquiryLineItemAnalysis> lineItemAnalyses(String message, int limit) {
+        List<String> itemTexts = lineItemTexts(message);
+        if (itemTexts.isEmpty()) {
+            return List.of();
+        }
+
+        List<InquiryLineItemAnalysis> analyses = new ArrayList<>();
+        int itemLimit = Math.min(12, itemTexts.size());
+        for (int index = 0; index < itemLimit; index++) {
+            String itemText = itemTexts.get(index);
+            StructuredInquiry itemStructured = heuristicExtractor.extract(itemText, "line_item");
+            List<ProductHit> itemHits = productSearchService.search(searchQuery(itemStructured), Math.min(3, Math.max(1, limit)));
+            MatchDecision itemDecision = decideMatch(itemStructured, itemHits);
+            List<String> itemMissingInfo = missingInfo(itemText, itemStructured, itemDecision, itemHits);
+            List<String> itemFollowUpQuestions = followUpQuestions(itemMissingInfo, itemDecision);
+            StructuringResult itemStructuringResult = new StructuringResult(itemStructured, "line_item", List.of());
+            OperatorBrief itemBrief = operatorBrief(itemStructured, itemDecision, itemMissingInfo, itemHits, itemStructuringResult);
+            analyses.add(new InquiryLineItemAnalysis(
+                    "품목 " + (index + 1),
+                    itemText,
+                    itemStructured,
+                    itemHits,
+                    itemDecision,
+                    itemMissingInfo,
+                    itemFollowUpQuestions,
+                    requiresOperatorReview(itemStructured, itemDecision, itemMissingInfo),
+                    itemBrief
+            ));
+        }
+        return List.copyOf(analyses);
+    }
+
+    private List<String> lineItemTexts(String message) {
+        String normalized = message == null ? "" : message
+                .replace("\r\n", "\n")
+                .replace('\r', '\n')
+                .trim();
+        if (normalized.isBlank()) {
+            return List.of();
+        }
+
+        List<String> productBlocks = cleanedBlocks(normalized.split("(?m)(?=^\\s*제품\\s*번호\\s*:)"));
+        if (productBlocks.size() >= 2) {
+            return productBlocks;
+        }
+
+        List<String> separatorBlocks = cleanedBlocks(normalized.split("(?m)^={5,}.*$"));
+        if (separatorBlocks.size() >= 2) {
+            return separatorBlocks;
+        }
+
+        List<String> numberedItems = new ArrayList<>();
+        Matcher matcher = NUMBERED_ITEM_PATTERN.matcher(normalized);
+        while (matcher.find()) {
+            String text = matcher.group(1).trim();
+            if (text.length() >= 4) {
+                numberedItems.add(text);
+            }
+        }
+        return numberedItems.size() >= 2 ? List.copyOf(numberedItems) : List.of();
+    }
+
+    private List<String> cleanedBlocks(String[] rawBlocks) {
+        List<String> blocks = new ArrayList<>();
+        for (String raw : rawBlocks) {
+            String text = raw == null ? "" : raw
+                    .replaceAll("(?m)^={5,}.*$", " ")
+                    .replaceAll("\\s+", " ")
+                    .trim();
+            if (text.length() >= 8) {
+                blocks.add(text);
+            }
+        }
+        return blocks.size() >= 2 ? List.copyOf(blocks) : List.of();
+    }
+
     private String searchQuery(StructuredInquiry structured) {
         LinkedHashSet<String> parts = new LinkedHashSet<>();
         parts.add(structured.query());
@@ -353,6 +592,9 @@ public class InquiryAnalysisService {
         if (structured.intents().contains("tax_invoice") && !heuristicExtractor.hasBillingInfo(message)) {
             missing.add("세금계산서 발행 정보");
         }
+        if (structured.intents().contains("sample_moq") && structured.quantities().isEmpty()) {
+            missing.add("희망 샘플 수량 또는 목표 구매 수량");
+        }
         if (structured.intents().contains("delivery_check") && !containsAny(missing, "상위 후보") && decision.status().equals("no_match")) {
             missing.add("납기 확인 대상 상품");
         }
@@ -366,8 +608,11 @@ public class InquiryAnalysisService {
                 case "제품명, 모델명, Cat.No 또는 구매 링크" -> "확인할 제품명, 모델명, Cat.No 또는 구매 링크를 알려주실 수 있을까요?";
                 case "상위 후보 중 정확한 상품 선택" -> "후보 상품 중 어떤 제품이 맞는지 확인해 주실 수 있을까요?";
                 case "구매 수량과 포장 단위" -> "필요 수량과 포장 단위를 알려주실 수 있을까요?";
+                case "품목별 구매 수량과 포장 단위" -> "각 품목별 필요 수량과 포장 단위를 알려주실 수 있을까요?";
+                case "품목별 정확한 상품 선택" -> "품목별 후보 상품이 맞는지 확인해 주실 수 있을까요?";
                 case "구매대행 대상 URL 또는 제조사/모델 정보" -> "구매대행 대상 URL이나 제조사/모델 정보를 보내주실 수 있을까요?";
                 case "세금계산서 발행 정보" -> "세금계산서 발행을 위한 사업자등록번호, 상호, 담당자 이메일을 알려주실 수 있을까요?";
+                case "희망 샘플 수량 또는 목표 구매 수량" -> "샘플/MOQ 확인을 위해 희망 샘플 수량 또는 목표 구매 수량을 알려주실 수 있을까요?";
                 case "납기 확인 대상 상품" -> "납기 확인 대상 상품을 특정할 수 있는 정보를 알려주실 수 있을까요?";
                 default -> missing + " 정보를 알려주실 수 있을까요?";
             });
@@ -394,6 +639,9 @@ public class InquiryAnalysisService {
         }
         if (structured.intents().contains("purchase_agent")) {
             blocked.add("외부 구매대행 가능 여부와 총비용 확정");
+        }
+        if (structured.intents().contains("sample_moq")) {
+            blocked.add("샘플 제공 가능 여부와 MOQ 조건 확정");
         }
         if (!Set.of("exact_match", "candidate").contains(decision.status())) {
             blocked.add("상품 미확정 상태의 구매 안내");
@@ -436,6 +684,9 @@ public class InquiryAnalysisService {
         }
         if (structured.intents().contains("purchase_agent")) {
             nextActions.add("외부 링크 상품의 구매대행 가능 여부 검토");
+        }
+        if (structured.intents().contains("sample_moq")) {
+            nextActions.add("샘플 제공 가능 여부와 MOQ 확인");
         }
         if (nextActions.isEmpty()) {
             nextActions.add("상위 후보 상품과 고객 문의 의도 검토");

@@ -25,6 +25,14 @@ public record Product(
         String identifierText,
         Set<String> nameTokens,
         Set<String> bodyTokens,
-        Set<String> allTokens
+        Set<String> allTokens,
+        String sourceType,
+        String sourceUrl,
+        String sourceContentHash
 ) {
+    public Product {
+        sourceType = sourceType == null || sourceType.isBlank() ? "kolab_sample_sql" : sourceType.trim();
+        sourceUrl = sourceUrl == null ? "" : sourceUrl.trim();
+        sourceContentHash = sourceContentHash == null ? "" : sourceContentHash.trim();
+    }
 }

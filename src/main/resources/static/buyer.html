@@ -3,48 +3,102 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Kolabshop Buyer Search</title>
+    <title>Kolabshop Quote Request</title>
     <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header class="topbar buyer-topbar">
     <div>
-        <h1>Kolabshop Buyer Search</h1>
-        <p>상품명, 모델명, Cat.No로 코랩샵 카탈로그를 검색합니다.</p>
+        <h1>Kolabshop Quote Request</h1>
+        <p>견적, 재고, 납기, 구매대행 요청을 정리해 운영자에게 전달합니다.</p>
     </div>
     <div class="status-row">
         <a class="nav-link" href="/index.html">운영자 화면</a>
+        <a class="nav-link" href="/recommendation.html">추천 챗봇</a>
         <span class="badge neutral" id="buyerMeta">Catalog loading</span>
     </div>
 </header>
 
-<main class="buyer-layout">
+<main class="buyer-layout quote-layout">
     <section class="buyer-search-panel">
-        <form id="buyerSearchForm" class="buyer-search-form">
-            <label for="buyerQuery">상품 검색</label>
-            <div class="search-row">
-                <input id="buyerQuery" type="search" autocomplete="off" placeholder="예: 50ml 코니칼튜브, AAQ04091, 피펫 팁">
-                <button class="primary" type="submit">검색</button>
+        <form id="buyerQuoteForm" class="buyer-search-form quote-form">
+            <div class="pane-head">
+                <label for="quoteMessage">견적/구매 요청 내용</label>
+                <select id="quoteLimit" aria-label="후보 개수">
+                    <option value="3">후보 3개</option>
+                    <option value="5" selected>후보 5개</option>
+                    <option value="8">후보 8개</option>
+                </select>
             </div>
-            <div class="quick-queries" aria-label="빠른 검색">
-                <button type="button" data-query="50ml 코니칼튜브">50ml 코니칼튜브</button>
-                <button type="button" data-query="AAQ04091">AAQ04091</button>
-                <button type="button" data-query="피펫 팁">피펫 팁</button>
-                <button type="button" data-query="글러브">글러브</button>
+            <textarea id="quoteMessage" rows="11" placeholder="상품명, 상품코드, 외부 URL, CAS 번호, 수량, 요청 조건을 입력하세요.">Perchloric acid 0.01 M HClO4 in water (0.01N), eluent for IC 상품코드 50439 견적서 요청드립니다. 재고와 납기도 함께 확인 부탁드립니다.</textarea>
+
+            <div class="quote-options" aria-label="요청 조건">
+                <label><input type="checkbox" id="quoteRequired" checked> 견적서</label>
+                <label><input type="checkbox" id="stockCheckRequired" checked> 재고 확인</label>
+                <label><input type="checkbox" id="deliveryCheckRequired" checked> 납기 확인</label>
+                <label><input type="checkbox" id="taxInvoiceRequired"> 세금계산서</label>
+                <label><input type="checkbox" id="purchaseAgentRequired"> 구매대행</label>
+                <label><input type="checkbox" id="sampleMoqRequired"> 샘플/MOQ</label>
+            </div>
+
+            <div class="contact-grid">
+                <input id="customerName" type="text" autocomplete="name" placeholder="이름">
+                <input id="organization" type="text" autocomplete="organization" placeholder="소속/기관명">
+                <input id="email" type="email" autocomplete="email" placeholder="이메일">
+                <input id="phone" type="tel" autocomplete="tel" placeholder="전화번호">
+            </div>
+
+            <div class="quick-queries" aria-label="샘플 요청">
+                <button type="button" data-sample="Perchloric acid 0.01 M HClO4 in water (0.01N), eluent for IC 상품코드 50439 견적서 요청드립니다. 재고와 납기도 함께 확인 부탁드립니다.">시약 견적</button>
+                <button type="button" data-sample="https://www.bio-rad.com/ko-kr/sku/1660003EDU-pglo-bacterial-transformation-kit?ID=1660003EDU 이 제품 구매대행 가능할까요? 구매대행 절차와 수수료가 궁금합니다.">구매대행</button>
+                <button type="button" data-sample="Octadecane, Hexadecane, Heptadecane, Nonadecane, Eicosane 각 품목의 샘플 제공 가능 여부, MOQ, 재고, 납기, 묶음 구매 가능 여부를 확인 부탁드립니다.">샘플/MOQ</button>
+                <button type="button" data-sample="1. Acetic Acid glacial, GR, 1kg, CAS# 64-19-7 (2병)\n2. n-Heptane, Extra Pure, 18L, CAS# 142-82-5 (1병)\n수업에 필요한 시약 주문 전 견적서 요청드립니다.">복수 품목</button>
+            </div>
+
+            <div class="form-actions">
+                <button class="primary" type="submit">요청 미리보기</button>
+                <button class="secondary" type="button" id="submitQuoteButton">운영자에게 제출</button>
             </div>
             <p class="error-text" id="buyerError"></p>
+            <p class="muted-line" id="submitResult"></p>
         </form>
+    </section>
 
-        <section class="buyer-card">
-            <div class="pane-head">
-                <h2>검색 결과</h2>
-                <span class="badge neutral" id="resultCount">0개</span>
+    <section class="buyer-card quote-preview-card" aria-live="polite">
+        <div class="pane-head">
+            <h2>요청서 미리보기</h2>
+            <span class="badge neutral" id="previewStatus">대기</span>
+        </div>
+        <div id="requestSummary" class="brief"></div>
+
+        <section class="result-section split">
+            <div>
+                <h3>보완 필요 정보</h3>
+                <div id="buyerQuestions"></div>
             </div>
-            <div id="buyerResults" class="buyer-results"></div>
+            <div>
+                <h3>운영자 전달 메모</h3>
+                <div id="operatorHandoff"></div>
+            </div>
+        </section>
+
+        <section class="result-section">
+            <h3>상품 후보</h3>
+            <div id="buyerProductHits" class="buyer-results"></div>
+        </section>
+
+        <section class="result-section">
+            <h3>자동 처리 태스크</h3>
+            <div id="buyerOperatorTasks" class="task-list"></div>
+        </section>
+
+        <section class="result-section">
+            <h3>품목별 요청</h3>
+            <div id="buyerLineItems" class="line-item-list"></div>
         </section>
     </section>
 </main>
 
-<script src="/buyer.js"></script>
+<script src="/buyer.js?v=20260601-quote"></script>
 </body>
 </html>
